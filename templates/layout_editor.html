@@ -1,0 +1,242 @@
+{% extends "base.html" %}
+{% block title %}Profile {{ profile_number }} — Layout Editor{% endblock %}
+
+{% block content %}
+<div class="editor-layout">
+    <!-- Header -->
+    <header class="editor-header">
+        <h1>Profile {{ profile_number }} — Layout Editor</h1>
+        <div class="editor-actions">
+            <button class="btn btn-primary" onclick="saveCurrentAssignment()" id="save-btn" disabled>
+                Save (⌘S)
+            </button>
+            <div class="dropdown">
+                <button class="btn btn-secondary" onclick="toggleExportMenu(this)">Export</button>
+                <div class="dropdown-menu" id="export-menu">
+                    <button class="dropdown-item" onclick="downloadKarabiner()">Download Karabiner JSON</button>
+                    <button class="dropdown-item" onclick="installKarabiner()">Install to Karabiner</button>
+                    <button class="dropdown-item" onclick="previewKarabiner()">Preview Export</button>
+                </div>
+            </div>
+            <a href="/lighting/{{ profile_number }}" class="btn btn-secondary">LED Editor</a>
+        </div>
+    </header>
+
+    <!-- Layer Tabs -->
+    <div class="layer-tabs">
+        {% for name in layer_names %}
+        <a href="/editor/{{ profile_number }}/{{ name }}"
+           class="layer-tab {% if name == layer_name %}active{% endif %}">
+            {{ name | replace('function', 'Fn') | capitalize }}
+            {% if layer_summaries[name] > 0 %}
+            <span class="tab-badge">{{ layer_summaries[name] }}</span>
+            {% endif %}
+        </a>
+        {% endfor %}
+    </div>
+
+    <!-- Main editor area -->
+    <div class="editor-main">
+        <!-- Keyboard SVG -->
+        <div class="keyboard-container">
+            <svg id="keyboard-svg"
+                 viewBox="0 0 {{ svg_width|round(0)|int }} {{ svg_height|round(0)|int }}"
+                 xmlns="http://www.w3.org/2000/svg"
+                 class="keyboard-svg">
+
+                <!-- Left module background -->
+                <rect x="{{ left_module_bbox[0]|round(1) }}"
+                      y="{{ left_module_bbox[1]|round(1) }}"
+                      width="{{ left_module_bbox[2]|round(1) }}"
+                      height="{{ left_module_bbox[3]|round(1) }}"
+                      rx="14" class="module-bg" />
+
+                <!-- Right module background -->
+                <rect x="{{ right_module_bbox[0]|round(1) }}"
+                      y="{{ right_module_bbox[1]|round(1) }}"
+                      width="{{ right_module_bbox[2]|round(1) }}"
+                      height="{{ right_module_bbox[3]|round(1) }}"
+                      rx="14" class="module-bg" />
+
+                <!-- Keys -->
+                {% for token, dim in key_positions.items() %}
+                <g class="key-group key-default
+                          {% if token in key_assignments %}
+                            {% if key_assignments[token].type == 'remap' %}key-remapped{% endif %}
+                            {% if key_assignments[token].type == 'macro' %}key-macro{% endif %}
+                            {% if key_assignments[token].type == 'taphold' %}key-taphold{% endif %}
+                          {% endif %}
+                          {% if token in non_programmable %}key-disabled{% endif %}"
+                   data-position="{{ token }}"
+                   onclick="selectKey('{{ token }}')"
+                   role="button"
+                   tabindex="0"
+                   {% if dim.svg_transform %}transform="{{ dim.svg_transform }}"{% endif %}>
+                    <rect x="{{ dim.x|round(1) }}" y="{{ dim.y|round(1) }}"
+                          width="{{ dim.width|round(1) }}" height="{{ dim.height|round(1) }}"
+                          rx="{{ dim.rx }}" class="key-cap" />
+                    <text x="{{ dim.center_x|round(1) }}"
+                          y="{{ dim.center_y|round(1) }}"
+                          class="key-label {% if dim.height > 80 %}key-label-tall{% endif %}"
+                          text-anchor="middle"
+                          dominant-baseline="central">
+                        {%- if token in key_assignments and key_assignments[token].type == 'remap' -%}
+                            {{ display_labels.get(key_assignments[token].action, key_assignments[token].action) }}
+                        {%- elif token in key_assignments and key_assignments[token].type == 'macro' -%}
+                            M
+                        {%- elif token in key_assignments and key_assignments[token].type == 'taphold' -%}
+                            T&H
+                        {%- else -%}
+                            {{ display_labels.get(token, token) }}
+                        {%- endif -%}
+                    </text>
+                    <title>{{ token }}</title>
+                </g>
+                {% endfor %}
+            </svg>
+        </div>
+
+        <!-- Detail Panel -->
+        <div class="detail-panel" id="detail-panel">
+            <div class="panel-placeholder">
+                <p>Click a key to edit its assignment</p>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    const PROFILE = {{ profile_number }};
+    const LAYER = '{{ layer_name }}';
+    const KEY_ASSIGNMENTS = {{ key_assignments_json | safe }};
+
+    function selectKey(position) {
+        // Remove previous selection
+        document.querySelectorAll('.key-group.key-selected').forEach(el => {
+            el.classList.remove('key-selected');
+        });
+
+        // Select new key
+        const keyGroup = document.querySelector(`[data-position="${position}"]`);
+        if (keyGroup) {
+            keyGroup.classList.add('key-selected');
+        }
+
+        // Load detail panel via HTMX
+        htmx.ajax('GET',
+            `/partials/key-detail/${PROFILE}/${LAYER}/${position}`,
+            '#detail-panel'
+        );
+
+        document.getElementById('save-btn').disabled = false;
+    }
+
+    // Keyboard shortcut: Cmd+S to save
+    document.addEventListener('keydown', function(event) {
+        if ((event.metaKey || event.ctrlKey) && event.key === 's') {
+            event.preventDefault();
+            saveCurrentAssignment();
+        }
+    });
+
+    // Keyboard navigation on SVG keys
+    document.querySelectorAll('.key-group').forEach(el => {
+        el.addEventListener('keydown', function(event) {
+            if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault();
+                selectKey(this.dataset.position);
+            }
+        });
+    });
+
+    function saveCurrentAssignment() {
+        // Delegate to the detail panel's save function
+        if (typeof window._saveAssignment === 'function') {
+            window._saveAssignment();
+        }
+    }
+
+    /* --- Karabiner Export --- */
+
+    function toggleExportMenu(btn) {
+        const menu = document.getElementById('export-menu');
+        menu.classList.toggle('show');
+        // Close on click outside
+        function closeMenu(e) {
+            if (!btn.parentElement.contains(e.target)) {
+                menu.classList.remove('show');
+                document.removeEventListener('click', closeMenu);
+            }
+        }
+        setTimeout(() => document.addEventListener('click', closeMenu), 0);
+    }
+
+    function downloadKarabiner() {
+        window.location.href = `/api/export-karabiner/${PROFILE}`;
+        document.getElementById('export-menu').classList.remove('show');
+    }
+
+    function installKarabiner() {
+        document.getElementById('export-menu').classList.remove('show');
+        fetch(`/api/install-karabiner/${PROFILE}`, {method: 'POST'})
+        .then(r => r.json())
+        .then(data => {
+            if (data.ok) {
+                let message = `Installed to Karabiner (${data.remap_count} remaps, ${data.macro_count} macros)`;
+                if (data.skipped_count > 0) {
+                    message += ` — ${data.skipped_count} skipped`;
+                }
+                showToast(message);
+                if (data.warnings.length > 0) {
+                    console.log('Karabiner export warnings:', data.warnings);
+                }
+            } else {
+                showToast(data.error, 'error');
+            }
+        });
+    }
+
+    function previewKarabiner() {
+        document.getElementById('export-menu').classList.remove('show');
+        fetch(`/api/export-karabiner/${PROFILE}/preview`)
+        .then(r => r.json())
+        .then(data => {
+            if (!data.ok) { showToast(data.error, 'error'); return; }
+
+            const panel = document.getElementById('detail-panel');
+            let html = '<div class="karabiner-preview">';
+            html += '<h3>Karabiner Export Preview</h3>';
+            html += `<div class="preview-stats">`;
+            html += `<span class="stat">${data.remap_count} remaps</span>`;
+            html += `<span class="stat">${data.macro_count} macros</span>`;
+            html += `<span class="stat">${data.rule_count} rules</span>`;
+            if (data.skipped_count > 0) {
+                html += `<span class="stat stat-warn">${data.skipped_count} skipped</span>`;
+            }
+            html += `</div>`;
+
+            if (data.warnings.length > 0) {
+                html += '<div class="preview-warnings"><h4>Warnings</h4><ul>';
+                data.warnings.forEach(w => {
+                    html += `<li><code>${w.position}</code>: ${w.message}</li>`;
+                });
+                html += '</ul></div>';
+            }
+
+            html += '<div class="preview-json">';
+            html += `<pre><code>${JSON.stringify(data.json, null, 2)}</code></pre>`;
+            html += '</div>';
+
+            html += '<div class="preview-actions">';
+            html += `<button class="btn btn-primary" onclick="installKarabiner()">Install to Karabiner</button>`;
+            html += `<button class="btn btn-secondary" onclick="downloadKarabiner()">Download JSON</button>`;
+            html += '</div>';
+
+            html += '</div>';
+            panel.innerHTML = html;
+        });
+    }
+</script>
+
+<script src="{{ url_for('static', filename='js/keyboard.js') }}"></script>
+{% endblock %}

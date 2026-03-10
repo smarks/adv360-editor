@@ -1,0 +1,275 @@
+{% extends "base.html" %}
+{% block title %}Profile {{ profile_number }} — LED Editor{% endblock %}
+
+{% block content %}
+<div class="lighting-editor">
+    <header class="editor-header">
+        <h1>Profile {{ profile_number }} — LED Editor</h1>
+        <div class="editor-actions">
+            <button class="btn btn-primary" onclick="saveLighting()">Save</button>
+            <a href="/editor/{{ profile_number }}" class="btn btn-secondary">Layout Editor</a>
+        </div>
+    </header>
+
+    <div class="led-grid">
+        <!-- Left Module LEDs -->
+        <div class="led-module">
+            <h2>Left Module</h2>
+            <div class="led-row">
+                {% for pos in ["IND1", "IND2", "IND3"] %}
+                {% set config = lighting.indicators[pos] %}
+                <div class="led-card" data-position="{{ pos }}">
+                    <div class="led-preview"
+                         id="preview-{{ pos }}"
+                         style="background-color: {% if config.entries %}{{ config.entries[0].hex_color }}{% else %}#000{% endif %}">
+                    </div>
+                    <h3>{{ pos }}</h3>
+                    <p class="led-location">
+                        {% if pos == "IND1" %}Left LED{% elif pos == "IND2" %}Middle LED{% else %}Right LED{% endif %}
+                    </p>
+                    <div class="led-controls">
+                        <label>Function:</label>
+                        <select class="led-function" data-position="{{ pos }}"
+                                onchange="updateLEDFunction('{{ pos }}', this.value)">
+                            {% for func_token, func_name in led_functions.items() %}
+                            <option value="{{ func_token }}"
+                                    {% if config.entries and config.entries[0].function == func_token %}selected{% endif %}>
+                                {{ func_name }}
+                            </option>
+                            {% endfor %}
+                            <option value="layer"
+                                    {% if config.is_layer_mode %}selected{% endif %}>
+                                Layer Indicator (per-layer colors)
+                            </option>
+                        </select>
+
+                        <div class="led-color-section" id="color-section-{{ pos }}">
+                            {% if config.is_layer_mode %}
+                                {% for layer_func in layer_functions %}
+                                <div class="color-row">
+                                    <label>{{ led_functions.get(layer_func, layer_func) }}:</label>
+                                    {% set layer_entry = namespace(found=false) %}
+                                    {% for entry in config.entries %}
+                                        {% if entry.function == layer_func %}
+                                    <input type="color"
+                                           class="color-picker"
+                                           data-position="{{ pos }}"
+                                           data-function="{{ layer_func }}"
+                                           value="{{ entry.hex_color }}"
+                                           onchange="updatePreview('{{ pos }}')">
+                                            {% set layer_entry.found = true %}
+                                        {% endif %}
+                                    {% endfor %}
+                                    {% if not layer_entry.found %}
+                                    <input type="color"
+                                           class="color-picker"
+                                           data-position="{{ pos }}"
+                                           data-function="{{ layer_func }}"
+                                           value="#000000"
+                                           onchange="updatePreview('{{ pos }}')">
+                                    {% endif %}
+                                </div>
+                                {% endfor %}
+                            {% else %}
+                                <div class="color-row">
+                                    <label>Color:</label>
+                                    <input type="color"
+                                           class="color-picker"
+                                           data-position="{{ pos }}"
+                                           data-function="{% if config.entries %}{{ config.entries[0].function }}{% else %}null{% endif %}"
+                                           value="{% if config.entries %}{{ config.entries[0].hex_color }}{% else %}#000000{% endif %}"
+                                           onchange="updatePreview('{{ pos }}')">
+                                </div>
+                            {% endif %}
+                        </div>
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+
+        <!-- Right Module LEDs -->
+        <div class="led-module">
+            <h2>Right Module</h2>
+            <div class="led-row">
+                {% for pos in ["IND4", "IND5", "IND6"] %}
+                {% set config = lighting.indicators[pos] %}
+                <div class="led-card" data-position="{{ pos }}">
+                    <div class="led-preview"
+                         id="preview-{{ pos }}"
+                         style="background-color: {% if config.entries %}{{ config.entries[0].hex_color }}{% else %}#000{% endif %}">
+                    </div>
+                    <h3>{{ pos }}</h3>
+                    <p class="led-location">
+                        {% if pos == "IND4" %}Left LED{% elif pos == "IND5" %}Middle LED{% else %}Right LED{% endif %}
+                    </p>
+                    <div class="led-controls">
+                        <label>Function:</label>
+                        <select class="led-function" data-position="{{ pos }}"
+                                onchange="updateLEDFunction('{{ pos }}', this.value)">
+                            {% for func_token, func_name in led_functions.items() %}
+                            <option value="{{ func_token }}"
+                                    {% if config.entries and config.entries[0].function == func_token %}selected{% endif %}>
+                                {{ func_name }}
+                            </option>
+                            {% endfor %}
+                            <option value="layer"
+                                    {% if config.is_layer_mode %}selected{% endif %}>
+                                Layer Indicator (per-layer colors)
+                            </option>
+                        </select>
+
+                        <div class="led-color-section" id="color-section-{{ pos }}">
+                            {% if config.is_layer_mode %}
+                                {% for layer_func in layer_functions %}
+                                <div class="color-row">
+                                    <label>{{ led_functions.get(layer_func, layer_func) }}:</label>
+                                    {% set layer_entry = namespace(found=false) %}
+                                    {% for entry in config.entries %}
+                                        {% if entry.function == layer_func %}
+                                    <input type="color"
+                                           class="color-picker"
+                                           data-position="{{ pos }}"
+                                           data-function="{{ layer_func }}"
+                                           value="{{ entry.hex_color }}"
+                                           onchange="updatePreview('{{ pos }}')">
+                                            {% set layer_entry.found = true %}
+                                        {% endif %}
+                                    {% endfor %}
+                                    {% if not layer_entry.found %}
+                                    <input type="color"
+                                           class="color-picker"
+                                           data-position="{{ pos }}"
+                                           data-function="{{ layer_func }}"
+                                           value="#000000"
+                                           onchange="updatePreview('{{ pos }}')">
+                                    {% endif %}
+                                </div>
+                                {% endfor %}
+                            {% else %}
+                                <div class="color-row">
+                                    <label>Color:</label>
+                                    <input type="color"
+                                           class="color-picker"
+                                           data-position="{{ pos }}"
+                                           data-function="{% if config.entries %}{{ config.entries[0].function }}{% else %}null{% endif %}"
+                                           value="{% if config.entries %}{{ config.entries[0].hex_color }}{% else %}#000000{% endif %}"
+                                           onchange="updatePreview('{{ pos }}')">
+                                </div>
+                            {% endif %}
+                        </div>
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+const PROFILE = {{ profile_number }};
+const LAYER_FUNCTIONS = {{ layer_functions | tojson }};
+const LED_FUNCTIONS = {{ led_functions | tojson }};
+
+function updatePreview(position) {
+    const pickers = document.querySelectorAll(`.color-picker[data-position="${position}"]`);
+    if (pickers.length > 0) {
+        // Show the first color for preview
+        document.getElementById(`preview-${position}`).style.backgroundColor = pickers[0].value;
+    }
+}
+
+function updateLEDFunction(position, funcValue) {
+    const section = document.getElementById(`color-section-${position}`);
+
+    if (funcValue === 'layer') {
+        // Show per-layer color pickers
+        let html = '';
+        for (const layerFunc of LAYER_FUNCTIONS) {
+            const label = LED_FUNCTIONS[layerFunc] || layerFunc;
+            html += `
+                <div class="color-row">
+                    <label>${label}:</label>
+                    <input type="color" class="color-picker"
+                           data-position="${position}"
+                           data-function="${layerFunc}"
+                           value="#000000"
+                           onchange="updatePreview('${position}')">
+                </div>`;
+        }
+        section.innerHTML = html;
+    } else if (funcValue === 'null') {
+        section.innerHTML = '';
+    } else {
+        section.innerHTML = `
+            <div class="color-row">
+                <label>Color:</label>
+                <input type="color" class="color-picker"
+                       data-position="${position}"
+                       data-function="${funcValue}"
+                       value="#ffffff"
+                       onchange="updatePreview('${position}')">
+            </div>`;
+    }
+}
+
+function hexToRgb(hex) {
+    const result = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
+    return result ? {
+        r: parseInt(result[1], 16),
+        g: parseInt(result[2], 16),
+        b: parseInt(result[3], 16)
+    } : {r: 0, g: 0, b: 0};
+}
+
+function saveLighting() {
+    const entries = [];
+
+    document.querySelectorAll('.led-card').forEach(card => {
+        const position = card.dataset.position;
+        const funcSelect = card.querySelector('.led-function');
+        const funcValue = funcSelect.value;
+        const lines = [];
+
+        if (funcValue === 'layer') {
+            card.querySelectorAll('.color-picker').forEach(picker => {
+                const rgb = hexToRgb(picker.value);
+                lines.push({
+                    function: picker.dataset.function,
+                    red: rgb.r,
+                    green: rgb.g,
+                    blue: rgb.b
+                });
+            });
+        } else if (funcValue !== 'null') {
+            const picker = card.querySelector('.color-picker');
+            if (picker) {
+                const rgb = hexToRgb(picker.value);
+                lines.push({
+                    function: funcValue,
+                    red: rgb.r,
+                    green: rgb.g,
+                    blue: rgb.b
+                });
+            }
+        }
+
+        entries.push({position, lines});
+    });
+
+    fetch('/api/save-lighting', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({profile: PROFILE, entries})
+    })
+    .then(r => r.json())
+    .then(data => {
+        if (data.ok) {
+            showToast('LED configuration saved');
+        } else {
+            showToast(data.error, 'error');
+        }
+    });
+}
+</script>
+{% endblock %}

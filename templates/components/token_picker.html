@@ -1,0 +1,28 @@
+<div class="token-picker-results">
+    {% if search_query %}
+    <p class="search-info">Results for "{{ search_query }}"</p>
+    {% endif %}
+
+    {% for category in action_categories %}
+    {% if actions_by_category.get(category) %}
+    <div class="token-category">
+        <h4>{{ category }}</h4>
+        <div class="token-grid">
+            {% for action_token in actions_by_category[category] %}
+            <button class="token-btn"
+                    data-token="{{ action_token.token }}"
+                    onclick="selectAction('{{ action_token.token }}', this)"
+                    title="{{ action_token.name }}">
+                <span class="token-str">{{ action_token.token }}</span>
+                <span class="token-name">{{ action_token.name }}</span>
+            </button>
+            {% endfor %}
+        </div>
+    </div>
+    {% endif %}
+    {% endfor %}
+
+    {% if not action_categories %}
+    <p class="no-results">No matching tokens found.</p>
+    {% endif %}
+</div>

@@ -1,0 +1,669 @@
+<div class="key-detail-content">
+    <h3>
+        <span class="position-token">{{ position }}</span>
+        — {{ display_label }}
+    </h3>
+    {% if position_token %}
+    <p class="key-location">{{ position_token.module | capitalize }} module, {{ position_token.group }}</p>
+    {% endif %}
+
+    <!-- Mode selector -->
+    <div class="mode-tabs">
+        <button class="mode-tab active" onclick="switchMode('remap', this)">Remap</button>
+        <button class="mode-tab" onclick="switchMode('macro', this)">Macro</button>
+        <button class="mode-tab" onclick="switchMode('taphold', this)">Tap & Hold</button>
+    </div>
+
+    <!-- Current assignment -->
+    {% if current_remap %}
+    <div class="current-assignment">
+        <span class="assignment-label">Current:</span>
+        <code class="syntax-preview">{{ current_remap.to_syntax() }}</code>
+    </div>
+    {% elif current_macro %}
+    <div class="current-assignment">
+        <span class="assignment-label">Current macro:</span>
+        <code class="syntax-preview">{{ current_macro.to_syntax() }}</code>
+        <span class="token-count">{{ current_macro.token_count }} tokens</span>
+    </div>
+    {% else %}
+    <div class="current-assignment">
+        <span class="assignment-label">Default (no remap)</span>
+    </div>
+    {% endif %}
+
+    <!-- Remap mode -->
+    <div class="mode-panel" id="panel-remap">
+        <div class="capture-bar">
+            <button class="btn btn-capture" id="remap-capture-btn"
+                    onclick="startRemapCapture()">
+                Press a key to select action
+            </button>
+        </div>
+        <div class="remap-selected-display {% if not current_remap %}hidden{% endif %}" id="remap-selected">
+            <span class="assignment-label">Selected:</span>
+            <code class="syntax-preview" id="remap-selected-token">{% if current_remap %}{{ current_remap.action }}{% endif %}</code>
+        </div>
+        <div class="token-search">
+            <input type="text" id="token-search-input"
+                   placeholder="Or search: type ;  [  shift  backspace ..."
+                   autocomplete="off"
+                   hx-get="/partials/token-picker"
+                   hx-trigger="input changed delay:200ms"
+                   hx-target="#token-list"
+                   hx-params="none"
+                   oninput="searchTokens(this.value)">
+        </div>
+        <div class="token-list" id="token-list">
+            {% for category in action_categories %}
+            {% if actions_by_category[category] %}
+            <div class="token-category">
+                <h4>{{ category }}</h4>
+                <div class="token-grid">
+                    {% for action_token in actions_by_category[category] %}
+                    <button class="token-btn {% if current_remap and current_remap.action == action_token.token %}selected{% endif %}"
+                            data-token="{{ action_token.token }}"
+                            onclick="selectAction('{{ action_token.token }}', this)"
+                            title="{{ action_token.name }}">
+                        <span class="token-str">{{ action_token.token }}</span>
+                        <span class="token-name">{{ action_token.name }}</span>
+                    </button>
+                    {% endfor %}
+                </div>
+            </div>
+            {% endif %}
+            {% endfor %}
+        </div>
+    </div>
+
+    <!-- Macro mode -->
+    <div class="mode-panel hidden" id="panel-macro">
+        <div class="macro-builder">
+            <div class="macro-option">
+                <label>Speed (1-9, optional):</label>
+                <input type="number" id="macro-speed" min="1" max="9"
+                       value="{% if current_macro and current_macro.speed %}{{ current_macro.speed }}{% endif %}">
+            </div>
+            <div class="macro-option">
+                <label>Repeat count (1-9, optional):</label>
+                <input type="number" id="macro-multiplay" min="1" max="9"
+                       value="{% if current_macro and current_macro.multiplay %}{{ current_macro.multiplay }}{% endif %}">
+            </div>
+            <div class="macro-option">
+                <label>Co-trigger modifiers:</label>
+                <div class="modifier-checkboxes">
+                    {% for mod in ['lctr', 'rctr', 'lalt', 'ralt', 'lshf', 'rshf', 'lwin', 'rwin'] %}
+                    <label class="checkbox-label">
+                        <input type="checkbox" class="co-trigger-cb" value="{{ mod }}"
+                               {% if current_macro and mod in current_macro.co_triggers %}checked{% endif %}>
+                        {{ mod }}
+                    </label>
+                    {% endfor %}
+                </div>
+            </div>
+
+            <h4>Macro Steps
+                <button class="btn btn-small btn-capture" id="macro-capture-btn"
+                        onclick="startMacroCapture()" title="Press keys to add steps">
+                    Record keys
+                </button>
+            </h4>
+            <div class="macro-steps" id="macro-steps">
+                {% if current_macro %}
+                {% for step in current_macro.steps %}
+                <div class="macro-step" data-index="{{ loop.index0 }}">
+                    <select class="step-type">
+                        <option value="tap" {% if step.step_type == 'tap' %}selected{% endif %}>Tap</option>
+                        <option value="down" {% if step.step_type == 'down' %}selected{% endif %}>Key Down</option>
+                        <option value="up" {% if step.step_type == 'up' %}selected{% endif %}>Key Up</option>
+                        <option value="delay" {% if step.step_type == 'delay' %}selected{% endif %}>Delay</option>
+                    </select>
+                    <input type="text" class="step-action" value="{{ step.action }}" placeholder="Token or press key"
+                           onfocus="attachStepCapture(this)">
+                    <button class="btn btn-small btn-danger" onclick="removeStep(this)">×</button>
+                </div>
+                {% endfor %}
+                {% endif %}
+            </div>
+            <div class="macro-step-actions">
+                <button class="btn btn-small btn-secondary" onclick="addStep()">+ Add Step</button>
+                <button class="btn btn-small btn-secondary" onclick="addDelay()">+ Add Delay</button>
+            </div>
+            <div class="macro-preview">
+                <label>Preview:</label>
+                <code class="syntax-preview" id="macro-preview-syntax">—</code>
+            </div>
+        </div>
+    </div>
+
+    <!-- Tap & Hold mode -->
+    <div class="mode-panel hidden" id="panel-taphold">
+        <div class="taphold-builder">
+            <div class="taphold-option">
+                <label>Tap — sends this key when tapped:</label>
+                <div class="input-with-capture">
+                    <input type="text" id="taphold-tap-action"
+                           placeholder="Press a key or type token"
+                           value="{% if current_remap and current_remap.tap_and_hold %}{{ current_remap.action }}{% endif %}"
+                           onfocus="attachInputCapture(this)">
+                    <button class="btn btn-small btn-capture" onclick="captureToInput('taphold-tap-action')">⌨</button>
+                </div>
+            </div>
+            <div class="taphold-option">
+                <label>Hold — key becomes this while held:</label>
+                <div class="taphold-hold-section">
+                    <!-- Quick modifier picker (most common use case) -->
+                    <div class="hold-modifier-grid" id="hold-modifier-grid">
+                        {% set hold_tokens = [
+                            ("lctr", "Left Ctrl"),
+                            ("rctr", "Right Ctrl"),
+                            ("lshf", "Left Shift"),
+                            ("rshf", "Right Shift"),
+                            ("lalt", "Left Alt/Opt"),
+                            ("ralt", "Right Alt/Opt"),
+                            ("lwin", "Left Cmd"),
+                            ("rwin", "Right Cmd"),
+                            ("hypr", "Hyper"),
+                            ("meh", "Meh"),
+                            ("fn1s", "Fn1 Layer"),
+                            ("fn2s", "Fn2 Layer"),
+                            ("fn3s", "Fn3 Layer"),
+                        ] %}
+                        {% for token_value, token_label in hold_tokens %}
+                        <button class="hold-btn {% if current_remap and current_remap.tap_and_hold and current_remap.tap_and_hold.hold_action == token_value %}selected{% endif %}"
+                                data-token="{{ token_value }}"
+                                onclick="selectHoldAction('{{ token_value }}', this)">
+                            <span class="hold-btn-token">{{ token_value }}</span>
+                            <span class="hold-btn-label">{{ token_label }}</span>
+                        </button>
+                        {% endfor %}
+                    </div>
+                    <!-- Fallback: any token -->
+                    <div class="hold-custom">
+                        <label class="hold-custom-label">Or any token:</label>
+                        <div class="input-with-capture">
+                            <input type="text" id="taphold-hold-action"
+                                   placeholder="Press a key or type token"
+                                   value="{% if current_remap and current_remap.tap_and_hold %}{{ current_remap.tap_and_hold.hold_action }}{% endif %}"
+                                   onfocus="attachInputCapture(this)"
+                                   oninput="syncHoldInput()">
+                            <button class="btn btn-small btn-capture" onclick="captureToInput('taphold-hold-action')">⌨</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="taphold-option">
+                <label>Delay (ms):</label>
+                <input type="number" id="taphold-delay" min="1" max="999"
+                       value="{% if current_remap and current_remap.tap_and_hold %}{{ current_remap.tap_and_hold.delay }}{% else %}250{% endif %}"
+                       placeholder="250">
+            </div>
+            <div class="taphold-preview" id="taphold-preview">
+                <label>Behavior:</label>
+                <span class="taphold-preview-text" id="taphold-preview-text"></span>
+            </div>
+            <p class="hint">
+                Hold turns this key into the selected action for as long as it's held down.
+                For modifiers, hold the key then press other keys to get combos
+                (e.g., hold for Ctrl, then press V on another key = Ctrl+V).
+                Firmware limit: hold action is a single token — combos like "Ctrl+V" aren't directly
+                supported, but holding a modifier and pressing another key achieves the same result.
+            </p>
+        </div>
+    </div>
+
+    <!-- Action buttons -->
+    <div class="detail-actions">
+        <button class="btn btn-primary" onclick="saveAssignment()">Save</button>
+        <button class="btn btn-danger" onclick="deleteAssignment()">Reset to Default</button>
+    </div>
+</div>
+
+<script>
+(function() {
+    const position = '{{ position }}';
+    let currentMode = 'remap';
+    let selectedAction = {% if current_remap %}'{{ current_remap.action }}'{% else %}null{% endif %};
+
+    // ── Mode switching ──
+
+    function switchMode(mode, btn) {
+        currentMode = mode;
+        document.querySelectorAll('.mode-tab').forEach(t => t.classList.remove('active'));
+        btn.classList.add('active');
+        document.querySelectorAll('.mode-panel').forEach(p => p.classList.add('hidden'));
+        document.getElementById(`panel-${mode}`).classList.remove('hidden');
+    }
+    window.switchMode = switchMode;
+
+    // ── Remap: action selection ──
+
+    function selectAction(token, btn) {
+        selectedAction = token;
+        document.querySelectorAll('.token-btn').forEach(b => b.classList.remove('selected'));
+        if (btn) btn.classList.add('selected');
+
+        // Update the selected display
+        const display = document.getElementById('remap-selected');
+        const tokenEl = document.getElementById('remap-selected-token');
+        tokenEl.textContent = token;
+        display.classList.remove('hidden');
+
+        // Also highlight the matching button in the grid
+        if (!btn) {
+            const matchBtn = document.querySelector(`.token-btn[data-token="${token}"]`);
+            if (matchBtn) {
+                matchBtn.classList.add('selected');
+                matchBtn.scrollIntoView({block: 'nearest'});
+            }
+        }
+    }
+    window.selectAction = selectAction;
+
+    // ── Remap: key capture ──
+
+    function startRemapCapture() {
+        const btn = document.getElementById('remap-capture-btn');
+        startKeyCapture(btn, function(token) {
+            selectAction(token, null);
+        });
+    }
+    window.startRemapCapture = startRemapCapture;
+
+    // ── Remap: token search (with alias support via server) ──
+
+    function searchTokens(query) {
+        if (!query.trim()) {
+            document.querySelectorAll('.token-category').forEach(c => c.style.display = '');
+            document.querySelectorAll('.token-btn').forEach(b => b.style.display = '');
+            return;
+        }
+
+        // Use the API which supports aliases (";", "[", "backspace", etc.)
+        fetch(`/api/search-tokens?q=${encodeURIComponent(query)}`)
+            .then(r => r.json())
+            .then(results => {
+                const matchTokens = new Set(results.map(r => r.token.toLowerCase()));
+
+                document.querySelectorAll('.token-btn').forEach(btn => {
+                    const token = btn.dataset.token.toLowerCase();
+                    btn.style.display = matchTokens.has(token) ? '' : 'none';
+                });
+                document.querySelectorAll('.token-category').forEach(cat => {
+                    const visible = cat.querySelectorAll('.token-btn:not([style*="display: none"])');
+                    cat.style.display = visible.length > 0 ? '' : 'none';
+                });
+            });
+    }
+    window.searchTokens = searchTokens;
+
+    // ── Macro: step management ──
+
+    function makeStepHtml(index, type, value) {
+        return `
+            <div class="macro-step" data-index="${index}">
+                <select class="step-type">
+                    <option value="tap" ${type === 'tap' ? 'selected' : ''}>Tap</option>
+                    <option value="down" ${type === 'down' ? 'selected' : ''}>Key Down</option>
+                    <option value="up" ${type === 'up' ? 'selected' : ''}>Key Up</option>
+                    <option value="delay" ${type === 'delay' ? 'selected' : ''}>Delay</option>
+                </select>
+                <input type="text" class="step-action" value="${value || ''}"
+                       placeholder="Token or press key"
+                       onfocus="attachStepCapture(this)">
+                <button class="btn btn-small btn-danger" onclick="removeStep(this)">×</button>
+            </div>`;
+    }
+
+    function addStep() {
+        const container = document.getElementById('macro-steps');
+        container.insertAdjacentHTML('beforeend', makeStepHtml(container.children.length, 'tap', ''));
+        updateMacroPreview();
+        // Focus the new input so user can immediately press a key
+        const inputs = container.querySelectorAll('.step-action');
+        inputs[inputs.length - 1].focus();
+    }
+    window.addStep = addStep;
+
+    function addDelay() {
+        const container = document.getElementById('macro-steps');
+        container.insertAdjacentHTML('beforeend', makeStepHtml(container.children.length, 'delay', 'd250'));
+        updateMacroPreview();
+    }
+    window.addDelay = addDelay;
+
+    function addStepWithToken(token, type) {
+        const container = document.getElementById('macro-steps');
+        container.insertAdjacentHTML('beforeend', makeStepHtml(container.children.length, type || 'tap', token));
+        updateMacroPreview();
+    }
+
+    function removeStep(btn) {
+        btn.closest('.macro-step').remove();
+        updateMacroPreview();
+    }
+    window.removeStep = removeStep;
+
+    // ── Macro: key capture for individual step inputs ──
+    // When a step-action input is focused, keypresses resolve to tokens
+
+    function attachStepCapture(input) {
+        if (input._captureAttached) return;
+        input._captureAttached = true;
+
+        input.addEventListener('keydown', function(event) {
+            // Allow normal typing for delay values (d001-d999) and Tab/navigation
+            if (event.key === 'Tab') return;
+
+            const token = resolveKeyEvent(event);
+            if (token) {
+                event.preventDefault();
+                event.stopPropagation();
+                this.value = token;
+                updateMacroPreview();
+            }
+            // If not recognized, let the user type freely (for delay codes etc.)
+        });
+    }
+    window.attachStepCapture = attachStepCapture;
+
+    // ── Macro: record mode (rapid-fire key capture) ──
+
+    let macroRecording = false;
+
+    function startMacroCapture() {
+        const btn = document.getElementById('macro-capture-btn');
+        if (macroRecording) {
+            stopMacroRecording(btn);
+            return;
+        }
+
+        macroRecording = true;
+        btn.textContent = 'Stop recording (Esc)';
+        btn.classList.add('capturing');
+
+        function handler(event) {
+            event.preventDefault();
+            event.stopPropagation();
+
+            if (event.code === 'Escape') {
+                stopMacroRecording(btn);
+                document.removeEventListener('keydown', handler, true);
+                return;
+            }
+
+            const token = resolveKeyEvent(event);
+            if (token) {
+                addStepWithToken(token, 'tap');
+                showToast(`Added: ${token}`);
+            }
+        }
+
+        function stopMacroRecording(button) {
+            macroRecording = false;
+            button.textContent = 'Record keys';
+            button.classList.remove('capturing');
+            document.removeEventListener('keydown', handler, true);
+        }
+
+        document.addEventListener('keydown', handler, true);
+    }
+    window.startMacroCapture = startMacroCapture;
+
+    // ── Tap & Hold: hold action picker ──
+
+    const HOLD_LABELS = {
+        lctr: 'Left Ctrl', rctr: 'Right Ctrl',
+        lshf: 'Left Shift', rshf: 'Right Shift',
+        lalt: 'Left Alt/Opt', ralt: 'Right Alt/Opt',
+        lwin: 'Left Cmd', rwin: 'Right Cmd',
+        hypr: 'Hyper', meh: 'Meh',
+        fn1s: 'Fn1 Layer', fn2s: 'Fn2 Layer', fn3s: 'Fn3 Layer',
+    };
+
+    function selectHoldAction(token, btn) {
+        // Update grid selection
+        document.querySelectorAll('.hold-btn').forEach(b => b.classList.remove('selected'));
+        if (btn) btn.classList.add('selected');
+        // Sync to the text input
+        document.getElementById('taphold-hold-action').value = token;
+        updateTapholdPreview();
+    }
+    window.selectHoldAction = selectHoldAction;
+
+    function syncHoldInput() {
+        const value = document.getElementById('taphold-hold-action').value.trim().toLowerCase();
+        // If the typed value matches a grid button, highlight it
+        document.querySelectorAll('.hold-btn').forEach(btn => {
+            btn.classList.toggle('selected', btn.dataset.token === value);
+        });
+        updateTapholdPreview();
+    }
+    window.syncHoldInput = syncHoldInput;
+
+    function updateTapholdPreview() {
+        const tapAction = document.getElementById('taphold-tap-action').value.trim();
+        const holdAction = document.getElementById('taphold-hold-action').value.trim();
+        const delay = document.getElementById('taphold-delay').value || 250;
+        const preview = document.getElementById('taphold-preview-text');
+
+        if (!tapAction && !holdAction) {
+            preview.textContent = 'Configure tap and hold actions above.';
+            return;
+        }
+
+        const holdLabel = HOLD_LABELS[holdAction] || holdAction || '?';
+        const tapLabel = tapAction || '?';
+
+        let text = '';
+        if (tapAction) text += `Tap → sends ${tapLabel}`;
+        if (tapAction && holdAction) text += '  ·  ';
+        if (holdAction) {
+            if (HOLD_LABELS[holdAction]) {
+                text += `Hold >${delay}ms → acts as ${holdLabel} (combine with other keys for combos)`;
+            } else {
+                text += `Hold >${delay}ms → sends ${holdLabel}`;
+            }
+        }
+        preview.textContent = text;
+    }
+
+    // ── Tap & Hold: key capture for inputs ──
+
+    function attachInputCapture(input) {
+        if (input._captureAttached) return;
+        input._captureAttached = true;
+
+        input.addEventListener('keydown', function(event) {
+            if (event.key === 'Tab') return;
+
+            const token = resolveKeyEvent(event);
+            if (token) {
+                event.preventDefault();
+                event.stopPropagation();
+                this.value = token;
+                // If this is the hold input, sync with the grid
+                if (this.id === 'taphold-hold-action') {
+                    syncHoldInput();
+                }
+                updateTapholdPreview();
+            }
+        });
+    }
+    window.attachInputCapture = attachInputCapture;
+
+    function captureToInput(inputId) {
+        const input = document.getElementById(inputId);
+        const btn = input.parentElement.querySelector('.btn-capture');
+        startKeyCapture(btn, function(token) {
+            input.value = token;
+            if (inputId === 'taphold-hold-action') {
+                syncHoldInput();
+            }
+            updateTapholdPreview();
+        });
+    }
+    window.captureToInput = captureToInput;
+
+    // ── Macro preview ──
+
+    function updateMacroPreview() {
+        const speed = document.getElementById('macro-speed').value;
+        const multi = document.getElementById('macro-multiplay').value;
+        const coTriggers = Array.from(document.querySelectorAll('.co-trigger-cb:checked'))
+            .map(cb => cb.value);
+
+        let left = `{${position}}`;
+        coTriggers.forEach(ct => left += `{${ct}}`);
+
+        let right = '';
+        if (speed) right += `{s${speed}}`;
+        if (multi) right += `{x${multi}}`;
+
+        document.querySelectorAll('.macro-step').forEach(step => {
+            const type = step.querySelector('.step-type').value;
+            const action = step.querySelector('.step-action').value;
+            if (!action) return;
+            if (type === 'down') right += `{-${action}}`;
+            else if (type === 'up') right += `{+${action}}`;
+            else right += `{${action}}`;
+        });
+
+        document.getElementById('macro-preview-syntax').textContent =
+            right ? `${left}>${right}` : '—';
+    }
+
+    // Update preview on any change in the macro panel
+    document.addEventListener('input', function(e) {
+        if (e.target.closest('#panel-macro')) updateMacroPreview();
+    });
+    document.addEventListener('change', function(e) {
+        if (e.target.closest('#panel-macro')) updateMacroPreview();
+    });
+
+    // ── Save / Delete ──
+
+    function saveAssignment() {
+        if (currentMode === 'remap') {
+            if (!selectedAction) {
+                showToast('Select an action token first', 'error');
+                return;
+            }
+            fetch('/api/save-remap', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({
+                    profile: PROFILE,
+                    layer: LAYER,
+                    position: position,
+                    action: selectedAction
+                })
+            }).then(r => r.json()).then(handleSaveResponse);
+
+        } else if (currentMode === 'taphold') {
+            const tapAction = document.getElementById('taphold-tap-action').value.trim();
+            const holdAction = document.getElementById('taphold-hold-action').value.trim();
+            const delay = document.getElementById('taphold-delay').value;
+            if (!tapAction || !holdAction) {
+                showToast('Both tap and hold actions are required', 'error');
+                return;
+            }
+            fetch('/api/save-remap', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({
+                    profile: PROFILE,
+                    layer: LAYER,
+                    position: position,
+                    action: tapAction,
+                    tap_hold_delay: delay || 250,
+                    tap_hold_action: holdAction
+                })
+            }).then(r => r.json()).then(handleSaveResponse);
+
+        } else if (currentMode === 'macro') {
+            const steps = [];
+            document.querySelectorAll('.macro-step').forEach(step => {
+                const action = step.querySelector('.step-action').value.trim();
+                const type = step.querySelector('.step-type').value;
+                if (action) steps.push({action, type});
+            });
+            if (steps.length === 0) {
+                showToast('Add at least one macro step', 'error');
+                return;
+            }
+            const coTriggers = Array.from(document.querySelectorAll('.co-trigger-cb:checked'))
+                .map(cb => cb.value);
+            const speed = document.getElementById('macro-speed').value || null;
+            const multi = document.getElementById('macro-multiplay').value || null;
+
+            fetch('/api/save-macro', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({
+                    profile: PROFILE,
+                    layer: LAYER,
+                    position: position,
+                    steps: steps,
+                    co_triggers: coTriggers,
+                    speed: speed,
+                    multiplay: multi
+                })
+            }).then(r => r.json()).then(handleSaveResponse);
+        }
+    }
+    window.saveAssignment = saveAssignment;
+    window._saveAssignment = saveAssignment;
+
+    function deleteAssignment() {
+        if (!confirm('Reset this key to its default action?')) return;
+        fetch('/api/delete-assignment', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({
+                profile: PROFILE,
+                layer: LAYER,
+                position: position
+            })
+        }).then(r => r.json()).then(handleSaveResponse);
+    }
+    window.deleteAssignment = deleteAssignment;
+
+    function handleSaveResponse(data) {
+        if (data.ok) {
+            showToast('Saved');
+            setTimeout(() => location.reload(), 300);
+        } else {
+            showToast(data.error || 'Save failed', 'error');
+        }
+    }
+
+    // Initialize macro preview
+    if (document.getElementById('macro-speed')) {
+        updateMacroPreview();
+    }
+
+    // Auto-attach capture to existing step inputs
+    document.querySelectorAll('.step-action').forEach(input => {
+        attachStepCapture(input);
+    });
+
+    // Auto-attach capture to tap-and-hold inputs
+    document.querySelectorAll('#panel-taphold input[type="text"]').forEach(input => {
+        attachInputCapture(input);
+    });
+
+    // Initialize tap-and-hold preview
+    updateTapholdPreview();
+
+    // Update preview when delay changes
+    const delayInput = document.getElementById('taphold-delay');
+    if (delayInput) {
+        delayInput.addEventListener('input', updateTapholdPreview);
+    }
+    const tapInput = document.getElementById('taphold-tap-action');
+    if (tapInput) {
+        tapInput.addEventListener('input', updateTapholdPreview);
+    }
+})();
+</script>

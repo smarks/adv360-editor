@@ -1,0 +1,17 @@
+[project]
+name = "adv360-editor"
+version = "0.1.0"
+description = "Local GUI editor for Kinesis Advantage360 SmartSet v-Drive configuration files"
+requires-python = ">=3.11"
+dependencies = [
+    "flask>=3.0,<4.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.0",
+]

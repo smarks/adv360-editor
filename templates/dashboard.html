@@ -1,0 +1,188 @@
+{% extends "base.html" %}
+{% block title %}Dashboard — ADV360 Editor{% endblock %}
+
+{% block content %}
+<div class="dashboard">
+    <header class="page-header">
+        <h1>Kinesis Advantage360 Editor</h1>
+        <p class="subtitle">SmartSet v-Drive Configuration</p>
+    </header>
+
+    <!-- v-Drive Status -->
+    <section class="card status-card">
+        <h2>v-Drive Status</h2>
+        {% if vdrive_path %}
+        <div class="status-row status-ok">
+            <span class="status-dot connected"></span>
+            <span>Mounted at <code>{{ vdrive_path }}</code></span>
+        </div>
+        <p class="hint">Remember to eject the v-Drive properly before closing it on the keyboard (SmartSet + Hotkey 3).</p>
+        {% else %}
+        <div class="status-row status-warn">
+            <span class="status-dot disconnected"></span>
+            <span>v-Drive not detected at <code>/Volumes/ADV360</code></span>
+        </div>
+        <p class="hint">To mount the v-Drive, hold SmartSet + Hotkey 3 on the keyboard. You can also set a custom working directory below.</p>
+        {% endif %}
+
+        <div class="path-form">
+            <label for="custom-path">Working directory:</label>
+            <div class="input-row">
+                <input type="text" id="custom-path" placeholder="/path/to/config/files"
+                       value="{{ active_path }}">
+                <button class="btn btn-secondary" onclick="setCustomPath()">Set</button>
+            </div>
+        </div>
+    </section>
+
+    <!-- Quick Actions -->
+    <section class="card">
+        <h2>Quick Actions</h2>
+        <div class="action-row">
+            <button class="btn btn-primary" onclick="createBackup()">Create Backup</button>
+            <button class="btn btn-secondary" onclick="toggleBackupList()">View Backups</button>
+        </div>
+        <div id="backup-list" class="backup-list hidden"></div>
+    </section>
+
+    <!-- Profile Grid -->
+    <section class="card">
+        <h2>Profiles</h2>
+        <div class="profile-grid">
+            {% for profile in profiles %}
+            <div class="profile-card {% if profile.layout_exists %}has-data{% endif %}">
+                <div class="profile-header">
+                    <span class="profile-number">{{ profile.number }}</span>
+                    <span class="profile-title">Profile {{ profile.number }}</span>
+                </div>
+                {% if profile.summary %}
+                <div class="profile-summary">
+                    {% for layer_name, stats in profile.summary.items() %}
+                    {% if stats.total > 0 %}
+                    <div class="layer-stat">
+                        <span class="layer-name">{{ layer_name }}</span>
+                        <span class="layer-count">{{ stats.remaps }}R {{ stats.macros }}M</span>
+                    </div>
+                    {% endif %}
+                    {% endfor %}
+                    {% if profile.summary.values()|selectattr('total')|list|length == 0 %}
+                    <div class="layer-stat empty">No customizations</div>
+                    {% endif %}
+                </div>
+                {% else %}
+                <div class="profile-summary">
+                    <div class="layer-stat empty">
+                        {% if profile.layout_exists %}
+                        Empty layout
+                        {% else %}
+                        No layout file
+                        {% endif %}
+                    </div>
+                </div>
+                {% endif %}
+                <div class="profile-actions">
+                    <a href="/editor/{{ profile.number }}" class="btn btn-small btn-primary">Edit Layout</a>
+                    <a href="/lighting/{{ profile.number }}" class="btn btn-small btn-secondary">LEDs</a>
+                    {% if profile.layout_exists %}
+                    <button class="btn btn-small btn-accent"
+                            onclick="installKarabinerProfile({{ profile.number }})">Karabiner</button>
+                    {% endif %}
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+    </section>
+</div>
+
+<script>
+function setCustomPath() {
+    const path = document.getElementById('custom-path').value.trim();
+    fetch('/api/set-path', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({path: path})
+    })
+    .then(r => r.json())
+    .then(data => {
+        if (data.ok) {
+            showToast('Working directory updated');
+            setTimeout(() => location.reload(), 500);
+        } else {
+            showToast(data.error, 'error');
+        }
+    });
+}
+
+function createBackup() {
+    fetch('/api/backup', {method: 'POST'})
+    .then(r => r.json())
+    .then(data => {
+        if (data.ok) {
+            showToast(`Backup created: ${data.files_copied} files saved`);
+        } else {
+            showToast(data.error, 'error');
+        }
+    });
+}
+
+function toggleBackupList() {
+    const el = document.getElementById('backup-list');
+    if (!el.classList.contains('hidden')) {
+        el.classList.add('hidden');
+        return;
+    }
+    fetch('/api/backups')
+    .then(r => r.json())
+    .then(backups => {
+        if (backups.length === 0) {
+            el.innerHTML = '<p class="hint">No backups found.</p>';
+        } else {
+            el.innerHTML = backups.map(b => `
+                <div class="backup-item">
+                    <span class="backup-name">${b.name}</span>
+                    <span class="backup-count">${b.file_count} files</span>
+                    <button class="btn btn-small btn-danger"
+                            onclick="restoreBackup('${b.name}')">Restore</button>
+                </div>
+            `).join('');
+        }
+        el.classList.remove('hidden');
+    });
+}
+
+function installKarabinerProfile(profileNumber) {
+    fetch(`/api/install-karabiner/${profileNumber}`, {method: 'POST'})
+    .then(r => r.json())
+    .then(data => {
+        if (data.ok) {
+            let message = `Profile ${profileNumber} installed to Karabiner`;
+            message += ` (${data.remap_count} remaps, ${data.macro_count} macros)`;
+            if (data.skipped_count > 0) {
+                message += ` — ${data.skipped_count} skipped`;
+            }
+            showToast(message);
+        } else {
+            showToast(data.error, 'error');
+        }
+    });
+}
+
+function restoreBackup(name) {
+    if (!confirm(`Restore backup "${name}"? Current files will be backed up first.`)) return;
+    fetch('/api/restore-backup', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({backup_name: name})
+    })
+    .then(r => r.json())
+    .then(data => {
+        if (data.ok) {
+            showToast(`Restored ${data.files_restored} files`);
+            setTimeout(() => location.reload(), 500);
+        } else {
+            showToast(data.error, 'error');
+        }
+    });
+}
+</script>
+{% endblock %}
